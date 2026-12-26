@@ -18,15 +18,18 @@ leader emails alerts (with blackout + throttle suppression).
 | `/etc/healthmob/config.yaml` | fleet config, 0640 root:healthmob - **never overwritten** by re-runs |
 | `/opt/healthmob/src/config.yaml` | symlink to the system config (runner loads config from its own dir) |
 | `healthmob.service` | systemd unit, `Restart=always`, waits for `network-online.target` |
+| user `node-exporter` | system user running the Prometheus node exporter |
+| `/usr/local/bin/node_exporter` | pinned v1.13.1 binary, sha256-verified, arch-mapped at install time (step `06-node-exporter`) |
+| `node_exporter.service` | systemd unit - host metrics on :9100 for boylerod's Prometheus |
 
 Bootstrap steps (idempotent): `01-user` -> `02-code` -> `03-venv` ->
-`04-config` -> `05-service`.
+`04-config` -> `05-service` -> `06-node-exporter`.
 
 ## Fleet
 
 | Host | IP | Role | Reboot blackout |
 |---|---|---|---|
-| BOYLERTRON | 192.168.0.151 | Windows host (postgres01 VM host) - monitored read-only, no agent | Fri 08:00-08:30 |
+| BOYLERTRON | 192.168.0.151 | Windows host (postgres01 VM host) - monitored read-only (no healthmob daemon) | Fri 08:00-08:30 |
 | postgres01 | 192.168.0.160 | PostgreSQL 18 VM | Fri 08:00-08:30 |
 | GRAHAMVATRON | 192.168.0.200 | Raspberry Pi (armv7l) | Mon 05:00-05:30 |
 | BOYLEWAVE | 192.168.0.201 | Raspberry Pi (armv6l, Pi-hole) | Tue 05:00-05:30 |
@@ -41,9 +44,26 @@ Leader election is alphabetical by `node_id` (self included):
 or rebooting, **boylerod** takes over as leader.
 
 Blackout windows suppress alerts during scheduled reboots (confirmed from
-each host's crontab). BOYLERTRON has no agent: the fleet monitors it
-read-only via ping, TCP 445 (SMB), TCP 25566/25567 (Minecraft) and
-UDP 34197 (Factorio).
+each host's crontab). BOYLERTRON runs no healthmob daemon: the fleet
+monitors it read-only via ping, TCP 445 (SMB), TCP 25566/25567
+(Minecraft) and UDP 34197 (Factorio).
+
+## Prometheus node_exporter
+
+Step `06-node-exporter.sh` additionally installs the Prometheus
+[node_exporter](https://github.com/prometheus/node_exporter) - pinned
+v1.13.1, sha256-verified, arch-mapped at install time (armv6l/armv7l/
+aarch64/x86_64) - as a systemd service serving host metrics on **:9100**:
+CPU, memory, disk capacity + I/O, network, filesystems, temperatures.
+
+boylerod's Prometheus (192.168.0.205:9090, `boylerod` repo step 11)
+scrapes it as part of the `node-fleet` job together with every other fleet
+node, and the provisioned "Node Exporter Full" Grafana dashboard (#1860)
+visualises it per host.
+
+The exporter listens on all interfaces and is unauthenticated - same
+exposure class as healthmob's own :8899 and the fleet's Grafana/Prometheus
+UIs. Verify: `curl -s http://127.0.0.1:9100/metrics | head`.
 
 ## Deploy
 

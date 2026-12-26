@@ -185,6 +185,52 @@ else
   skip "journalctl not available"
 fi
 
+# ------------------------------------------------------- 8. node_exporter
+section "8. node_exporter (scripts/06-node-exporter.sh)"
+NE_BIN=/usr/local/bin/node_exporter
+NE_UNIT=/etc/systemd/system/node_exporter.service
+NE_PIN="v1.13.1"
+if ! getent passwd node-exporter >/dev/null; then
+  fail "user node-exporter missing - run sudo ./bootstrap.sh"
+else
+  pass "user node-exporter exists"
+fi
+if [[ ! -x "${NE_BIN}" ]]; then
+  fail "${NE_BIN} missing - run sudo ./bootstrap.sh"
+else
+  ne_ver="$("${NE_BIN}" --version 2>&1 | head -n 1)"
+  if grep -q "version ${NE_PIN#v}" <<<"${ne_ver}"; then
+    pass "binary is pinned ${NE_PIN}: ${ne_ver}"
+  else
+    warn "binary reports '${ne_ver:-?}', pin is ${NE_PIN} - re-run sudo ./bootstrap.sh"
+  fi
+fi
+if [[ -f "${NE_UNIT}" ]]; then
+  if cmp -s "${REPO_DIR}/systemd/node_exporter.service" "${NE_UNIT}"; then
+    pass "unit matches repo template"
+  else
+    warn "unit differs from repo template - re-run sudo ./bootstrap.sh"
+  fi
+  systemctl is-enabled --quiet node_exporter.service 2>/dev/null && pass "enabled" || fail "not enabled"
+  systemctl is-active --quiet node_exporter.service 2>/dev/null && pass "active" || fail "not active (journalctl -u node_exporter -n 20)"
+else
+  fail "unit missing - run sudo ./bootstrap.sh"
+fi
+if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9100" 2>/dev/null; then
+  pass "port 9100 listening"
+  if have curl; then
+    if curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null | grep -q '^node_exporter_build_info'; then
+      pass "/metrics serves node_exporter_build_info"
+    else
+      warn "port 9100 open but node_exporter_build_info not in /metrics"
+    fi
+  else
+    skip "curl not available - /metrics content check skipped"
+  fi
+else
+  fail "port 9100 not listening - is node_exporter running?"
+fi
+
 printf '\n%s\n' "${B}== summary ==${N}"
 echo "  pass: ${PASS}  fail: ${FAIL}  warn: ${WARN}  skip: ${SKIP}"
 [[ "${FAIL}" -eq 0 ]] && exit 0 || exit 1
