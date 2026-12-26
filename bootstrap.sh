@@ -30,5 +30,6 @@ run_step "02-code.sh"
 run_step "03-venv.sh"
 run_step "04-config.sh"
 run_step "05-service.sh"
+run_step "06-node-exporter.sh"
 
 echo "GRAHAMVATRON healthmob bootstrap complete. Verify with: sudo ./audit.sh"
