@@ -219,7 +219,13 @@ fi
 if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9100" 2>/dev/null; then
   pass "port 9100 listening"
   if have curl; then
-    if curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null | grep -q '^node_exporter_build_info'; then
+    # Capture the body before grepping: with `curl | grep -q`, grep exits on
+    # the first match and closes the pipe while curl is still writing - curl
+    # then dies of EPIPE (rc 23) and, under pipefail, a healthy exporter
+    # looks broken. node_exporter bodies run ~68 KB - over the 64 KB pipe
+    # buffer - with the match in the first quarter of them.
+    if ne_metrics="$(curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null)" &&
+       grep -q '^node_exporter_build_info' <<<"${ne_metrics}"; then
       pass "/metrics serves node_exporter_build_info"
     else
       warn "port 9100 open but node_exporter_build_info not in /metrics"
