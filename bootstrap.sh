@@ -47,5 +47,8 @@ run_step "03-venv.sh"
 run_step "04-config.sh"
 run_step "05-service.sh"
 run_step "06-node-exporter.sh"
+# DNS is ALWAYS the last step: everything above needs working DNS, and
+# the flip itself must not be able to break the install that precedes it.
+run_step "07-dns.sh"
 
 echo "GRAHAMVATRON healthmob bootstrap complete. Verify with: sudo ./audit.sh"

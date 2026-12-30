@@ -242,6 +242,42 @@ else
   fail "port 9100 not listening - is node_exporter running?"
 fi
 
+# ------------------------------------------------- 9. fleet DNS (07-dns.sh)
+section "9. fleet DNS -> Pi-hole pair (scripts/07-dns.sh)"
+FLEET_DNS="192.168.0.202,192.168.0.204"
+if have nmcli; then
+  _dev="$(ip route show default 2>/dev/null | awk '{print $5; exit}')"
+  _conn="$(nmcli -t -f NAME,DEVICE con show --active 2>/dev/null |
+             awk -F: -v d="${_dev}" '$2 == d {print $1; exit}')"
+  if [[ -n "${_conn}" ]]; then
+    _dns="$(nmcli -g ipv4.dns con show "${_conn}" 2>/dev/null | tr ';' ',' | sed 's/,$//')"
+    if [[ "${_dns}" == "${FLEET_DNS}" ]]; then
+      pass "NM '${_conn}' ipv4.dns = Pi-hole pair"
+    else
+      fail "NM '${_conn}' ipv4.dns = '${_dns:-<unset>}' (want ${FLEET_DNS}) - re-run scripts/07-dns.sh"
+    fi
+  else
+    fail "no active NM connection on ${_dev:-<none>} - cannot verify the DNS profile"
+  fi
+else
+  skip "nmcli not available"
+fi
+if grep -q "192.168.0.202" /etc/resolv.conf 2>/dev/null &&
+   grep -q "192.168.0.204" /etc/resolv.conf 2>/dev/null; then
+  pass "/etc/resolv.conf lists both pair servers"
+else
+  fail "/etc/resolv.conf missing pair servers: $(grep -h '^nameserver' /etc/resolv.conf 2>/dev/null | tr '\n' ' ')"
+fi
+if have tailscale && systemctl is-active --quiet tailscaled 2>/dev/null; then
+  if head -3 /etc/resolv.conf 2>/dev/null | grep -qi "tailscale"; then
+    fail "/etc/resolv.conf is tailscale-generated - run: sudo tailscale set --accept-dns=false, then re-run scripts/07-dns.sh"
+  else
+    pass "tailscaled active but not managing /etc/resolv.conf (accept-dns off)"
+  fi
+else
+  skip "tailscaled not running - resolv.conf ownership check n/a"
+fi
+
 printf '\n%s\n' "${B}== summary ==${N}"
 echo "  pass: ${PASS}  fail: ${FAIL}  warn: ${WARN}  skip: ${SKIP}"
 [[ "${FAIL}" -eq 0 ]] && exit 0 || exit 1
